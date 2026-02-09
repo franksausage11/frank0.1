@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>모의주식투자</title>
+<style>
+body { background:#111; color:#fff; font-family:Arial; margin:0; }
+.hidden { display:none; }
+.top { display:flex; justify-content:space-between; padding:12px; background:#222; border-bottom:2px solid #444; font-weight:bold;}
+.list { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; padding:12px; }
+.item { background:#222; padding:12px; cursor:pointer; border-radius:10px; text-align:center; transition:0.2s; }
+.item:hover { background:#333; transform:scale(1.03); }
+.popup { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); background:#222; padding:25px; border:2px solid #555; border-radius:10px; width:300px; box-shadow:0 0 15px #000; }
+button { margin:4px; padding:8px 12px; border:none; border-radius:6px; background:#555; color:#fff; cursor:pointer; transition:0.2s; }
+button:hover { background:#777; }
+.percentUp { color:#0f0; font-weight:bold; }
+.percentDown { color:#f33; font-weight:bold; }
+</style>
+</head>
+<body>
+
+<!-- 닉네임 -->
+<div id="nameScreen" class="center">
+  <h2>your name?</h2>
+  <input id="nameInput">
+  <button onclick="startGame()">OK</button>
+</div>
+
+<!-- 게임 화면 -->
+<div id="gameScreen" class="hidden">
+  <div class="top">
+    <div>💰 현금: <span id="money"></span>원</div>
+    <div>📊 총자산: <span id="total"></span>원</div>
+    <div>DAY <span id="day"></span> | <span id="nickname"></span></div>
+  </div>
+
+  <div class="center">
+    <button onclick="nextDay()">▶ 다음 DAY</button>
+  </div>
+
+  <div id="market" class="list"></div>
+
+  <div class="center">
+    📰 <button onclick="showNews(0)">뉴스 1</button>
+    <button onclick="showNews(1)">뉴스 2</button>
+  </div>
+</div>
+
+<!-- 상세 팝업 -->
+<div id="detail" class="popup hidden"></div>
+
+<!-- 뉴스 팝업 -->
+<div id="news" class="popup hidden"></div>
+
+<script>
+// DOM
+const moneyEl = document.getElementById("money");
+const totalEl = document.getElementById("total");
+const dayEl = document.getElementById("day");
+const market = document.getElementById("market");
+const detail = document.getElementById("detail");
+const news = document.getElementById("news");
+const nicknameEl = document.getElementById("nickname");
+
+// 상태
+let money = 100;
+let day = 0; // 시작 전
+let timer;
+let todayNews = [];  // 화면용
+let nextNews = [];   // 다음날 반영용
+
+// 종목
+const items = [
+  {name:"A식품", price:5, hold:0, prev:5, type:"food"},
+  {name:"B식품", price:2, hold:0, prev:2, type:"food"},
+  {name:"C제약", price:20, hold:0, prev:20, type:"drug"},
+  {name:"D제약", price:43, hold:0, prev:43, type:"drug"},
+  {name:"E방송사", price:13, hold:0, prev:13, type:"media"},
+  {name:"F전자", price:60, hold:0, prev:60, type:"tech"},
+  {name:"G전자", price:100, hold:0, prev:100, type:"tech"},
+  {name:"프랑크코인", price:1, hold:0, prev:1, type:"coin"},
+  {name:"후랑크코인", price:30, hold:0, prev:30, type:"coin"},
+];
+
+// 뉴스 풀 + 타입
+function generateNewsList() {
+  return {
+    food:[
+      {t:"노동자 착취 논란", type:"확실"},
+      {t:"위생 문제 발생", type:"확실"},
+      {t:"신제품 대히트", type:"확실"},
+      {t:"제품값 인상 가능성", type:"추리"},
+      {t:"환경 문제 논란", type:"추리"}
+    ],
+    drug:[
+      {t:"신약 승인 성공", type:"확실"},
+      {t:"부작용 논란", type:"확실"},
+      {t:"임상 실패", type:"확실"},
+      {t:"특허 분쟁 가능성", type:"추리"},
+      {t:"연구 데이터 조작 의혹", type:"추리"}
+    ],
+    media:[
+      {t:"올림픽 단독 중계 확보", type:"확실"},
+      {t:"시청률 폭락", type:"확실"},
+      {t:"대형 예능 성공", type:"확실"},
+      {t:"유명 연예인 스캔들 가능성", type:"추리"},
+      {t:"방송 장기 계약 불확실", type:"추리"}
+    ],
+    tech:[
+      {t:"신기술 공개", type:"확실"},
+      {t:"제품 결함 논란", type:"확실"},
+      {t:"대기업 계약 체결", type:"확실"},
+      {t:"해킹 사고 가능성", type:"추리"},
+      {t:"신규 특허 등록", type:"추리"}
+    ],
+    coin:[
+      {t:"대형 투자 유입", type:"확실"},
+      {t:"투기 논란 확산", type:"확실"},
+      {t:"급등 후 조정", type:"확실"},
+      {t:"거래소 해킹 의혹", type:"추리"},
+      {t:"유명인 투자 소식", type:"추리"}
+    ]
+  };
+}
+
+const newsPool = generateNewsList();
+
+// 시작
+function startGame(){
+  nicknameEl.innerText = nameInput.value;
+  document.getElementById("nameScreen").classList.add("hidden");
+  document.getElementById("gameScreen").classList.remove("hidden");
+  nextDay(); // DAY 1 시작
+}
+
+// 렌더
+function render(){
+  moneyEl.innerText = money;
+  totalEl.innerText = calcTotal();
+  dayEl.innerText = day;
+  market.innerHTML = "";
+
+  items.forEach(it=>{
+    const diff = it.price - it.prev;
+    const percent = it.prev ? Math.round(diff / it.prev * 100) : 0;
+    const colorClass = diff>0?'percentUp':diff<0?'percentDown':'';
+
+    market.innerHTML += `
+      <div class="item" onclick="openDetail('${it.name}')">
+        ${it.name}<br>
+        💵 ${it.price}원<br>
+        보유 ${it.hold}<br>
+        <span class="${colorClass}">${diff>0?'+':''}${percent}%</span>
+      </div>`;
+  });
+}
+
+// 총자산
+function calcTotal(){
+  let sum = money;
+  items.forEach(it=>sum += it.price * it.hold);
+  return sum;
+}
+
+// 상세
+function openDetail(name){
+  const it = items.find(i=>i.name===name);
+  // 여기서 prev와 price 기준으로 항상 최신 계산
+  const diff = it.price - it.prev;
+  const percent = it.prev ? Math.round(diff / it.prev * 100) : 0;
+  const colorClass = diff>0?'percentUp':diff<0?'percentDown':'';
+
+  detail.innerHTML = `
+    <h3>${it.name}</h3>
+    현재가: ${it.price}원<br>
+    전일 대비: <span class="${colorClass}">${diff>0?'+':''}${percent}%</span><br>
+    보유: ${it.hold}<br><br>
+    <button onclick="buy('${it.name}')">매수</button>
+    <button onclick="sell('${it.name}')">매도</button>
+    <button onclick="closeDetail()">닫기</button>
+  `;
+  detail.classList.remove("hidden");
+}
+
+function closeDetail(){ detail.classList.add("hidden"); }
+
+// 매수 / 매도
+function buy(name){
+  const it = items.find(i=>i.name===name);
+  if(money>=it.price){ money -= it.price; it.hold++; render(); }
+}
+
+function sell(name){
+  const it = items.find(i=>i.name===name);
+  if(it.hold>0){ money += it.price; it.hold--; render(); }
+}
+
+// DAY
+function nextDay(){
+  day++;
+
+  // 전날 뉴스 반영
+  todayNews.forEach(nwText=>{
+    const [name] = nwText.split(" : ");
+    const it = items.find(i=>i.name===name);
+    const typeNews = newsPool[it.type];
+    const nw = typeNews.find(n=>nwText.includes(n.t));
+    if(!nw) return;
+
+    let rate;
+    if(nw.type==="확실"){
+      rate = nw.t.includes("대히트")||nw.t.includes("승인")||nw.t.includes("확보")||nw.t.includes("계약")? rand(20,100)
+           : nw.t.includes("논란")||nw.t.includes("폭락")||nw.t.includes("부작용")? -rand(20,100)
+           : rand(-10,10);
+    } else {
+      const r = Math.random();
+      rate = r < 0.6 ? -rand(1,50) : rand(1,50);
+    }
+
+    if(it.type==="coin"){ rate *= 2; } // 코인 체감
+
+    it.prev = it.price; // prev 업데이트
+    it.price = Math.max(1, Math.round(it.price*(1+rate/100)));
+  });
+
+  // 새로운 뉴스 생성 (다음날 반영용)
+  nextNews = [];
+  for(let n=0;n<2;n++){
+    const idx = rand(0,items.length-1);
+    const it = items[idx];
+    const newsList = newsPool[it.type];
+    const nw = newsList[rand(0,newsList.length-1)];
+    nextNews.push(it.name+" : "+nw.t);
+  }
+
+  // 뉴스 없는 회사/코인 소폭 변동
+  items.forEach(it=>{
+    if(!todayNews.some(n=>n.includes(it.name))){
+      it.prev = it.price;
+      const variance = it.type==="coin"? rand(-20,20) : rand(-10,10);
+      it.price = Math.max(1, Math.round(it.price*(1+variance/100)));
+    }
+  });
+
+  todayNews = [...nextNews]; // 화면용 업데이트
+  render();
+  startTimer();
+}
+
+// 뉴스
+function showNews(i){
+  news.innerHTML = `
+    <h3>DAY ${day} 뉴스</h3>
+    ${todayNews[i]||"뉴스 없음"}<br><br>
+    <button onclick="news.classList.add('hidden')">닫기</button>
+  `;
+  news.classList.remove("hidden");
+}
+
+// 타이머
+function startTimer(){
+  clearInterval(timer);
+  timer = setInterval(nextDay, 120000);
+}
+
+// 랜덤
+function rand(a,b){ return Math.floor(Math.random()*(b-a+1))+a; }
+</script>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+
